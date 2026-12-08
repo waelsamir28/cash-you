@@ -1,5 +1,3 @@
-import Image from "next/image";
-
 type P = { className?: string };
 
 const base = "shrink-0";
@@ -176,46 +174,17 @@ export const IcoWallet = ({ className = "w-4 h-4" }: P) => (
 );
 
 export const IcoLogo = ({ className = "w-8 h-8" }: P) => (
-  <Image
-    src="/icon.png"
-    alt="CASH YOU"
-    width={256}
-    height={256}
-    priority
-    draggable={false}
-    className={`${base} rounded-[22%] object-contain ${className}`}
-  />
-);
-export const IcoExpand = ({ className = "w-4 h-4" }: P) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${base} ${className}`}>
-    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-  </svg>
-);
-
-export const IcoCollapse = ({ className = "w-4 h-4" }: P) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${base} ${className}`}>
-    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
-  </svg>
-);
-
-export const IcoEye = ({ className = "w-4 h-4" }: P) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${base} ${className}`}>
-    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-
-export const IcoSliders = ({ className = "w-5 h-5" }: P) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={`${base} ${className}`}>
-    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
-    <circle cx="16" cy="6" r="2" />
-    <circle cx="10" cy="12" r="2" />
-    <circle cx="18" cy="18" r="2" />
-  </svg>
-);
-
-export const IcoMenu = ({ className = "w-4 h-4" }: P) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={className} aria-hidden>
-    <path d="M4 7h16M4 12h16M4 17h16" />
+  <svg viewBox="0 0 48 48" className={`${base} ${className}`}>
+    <defs>
+      <linearGradient id="cyLogoG" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#fbbf24" />
+        <stop offset="55%" stopColor="#f59e0b" />
+        <stop offset="100%" stopColor="#f97316" />
+      </linearGradient>
+    </defs>
+    <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#cyLogoG)" />
+    <rect x="2" y="2" width="44" height="44" rx="13" fill="none" stroke="#fde68a" strokeWidth="1.5" />
+    <path d="M31 17.5a8.5 8.5 0 100 13" fill="none" stroke="#1e293b" strokeWidth="4" strokeLinecap="round" />
+    <path d="M24 12v24" stroke="#1e293b" strokeWidth="2.6" strokeLinecap="round" opacity="0.55" />
   </svg>
 );

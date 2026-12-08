@@ -20,7 +20,7 @@ import {
 } from "@/db/schema";
 import { ensureSeed } from "@/db/seed";
 import { ensureExtendedSeed } from "@/db/extendedSeed";
-import type { Bootstrap, InstallmentInput, SavedInvoice, TrialStatus } from "@/lib/types";
+import type { Bootstrap, InstallmentInput, SavedInvoice } from "@/lib/types";
 
 export async function getSetting(key: string, fallback = ""): Promise<string> {
   const rows = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
@@ -34,16 +34,6 @@ export async function setSetting(key: string, value: string): Promise<void> {
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const r2 = (n: number) => Math.round(n * 100) / 100;
-
-/** حالة الفترة التجريبية من جدول الإعدادات (دون طلبات إضافية من الواجهة). */
-async function readTrial(): Promise<TrialStatus | undefined> {
-  try {
-    const { getTrialStatus } = await import("@/lib/auth");
-    return await getTrialStatus();
-  } catch {
-    return undefined;
-  }
-}
 
 export async function getBootstrap(): Promise<Bootstrap> {
   await ensureSeed();
@@ -74,12 +64,11 @@ export async function getBootstrap(): Promise<Bootstrap> {
   const productMap = new Map(prods.map((p) => [p.id, p]));
   const salesTotal = invs.reduce((s, i) => s + i.total, 0);
   const cogs = allItems.reduce((s, it) => invMap.has(it.invoiceId) ? s + it.qty * (productMap.get(it.productId ?? -1)?.cost ?? 0) : s, 0);
-  const next = Number.parseInt(await getSetting("next_invoice", "1"), 10);
+  const next = Number.parseInt(await getSetting("next_invoice", "4016"), 10);
   const nextPurchase = Number.parseInt(await getSetting("next_purchase", "7001"), 10);
   const stripParty = <T extends { createdAt: Date }>(p: T) => { const { createdAt: _createdAt, ...rest } = p; void _createdAt; return rest; };
 
   return {
-    trial: await readTrial(),
     categories: cats,
     products: prods,
     customers: custs.map(stripParty),
@@ -103,14 +92,9 @@ export async function getBootstrap(): Promise<Bootstrap> {
       dueInstallments: dues.filter((d) => d.status !== "مدفوع" && d.dueDate <= today).length,
       grossProfit: r2(salesTotal - cogs),
     },
-    nextInvoiceNumber: Number.isFinite(next) ? next : 1,
+    nextInvoiceNumber: Number.isFinite(next) ? next : 4016,
     nextPurchaseNumber: Number.isFinite(nextPurchase) ? nextPurchase : 7001,
-    shop: {
-      name: await getSetting("shop_name", "كاش يو للتجارة والتوريدات المكتبية"),
-      phone: await getSetting("shop_phone", "01222355769"),
-      address: await getSetting("shop_address", ""),
-      logo: await getSetting("shop_logo", ""),
-    },
+    shop: { name: await getSetting("shop_name", "كاش يو للتجارة والتوريدات المكتبية"), phone: await getSetting("shop_phone", "01222355769") },
   };
 }
 
@@ -119,12 +103,11 @@ export type SavePayload = {
   customerName: string;
   paymentMethod: string;
   saleType: string;
+  discountPercent: number;
   paid: number;
-  /** المبلغ الزائد الذي يُنزَّل في رصيد العميل (دائن) — لا يدخل الخزينة */
-  credit?: number;
   printed: boolean;
   installment?: InstallmentInput;
-  items: { productId: number | null; code: string; name: string; unit: string; qty: number; price: number }[];
+  items: { productId: number | null; code: string; name: string; unit: string; qty: number; price: number; discount: number }[];
 };
 
 const addMonths = (dateText: string, n: number) => {
@@ -137,25 +120,19 @@ export async function saveInvoice(p: SavePayload): Promise<SavedInvoice> {
   await ensureSeed();
   await ensureExtendedSeed();
   if (p.saleType === "تقسيط" && (!p.customerId || !p.installment)) throw new Error("بيانات التقسيط والعميل مطلوبة");
-  // لا يوجد خصم على الفاتورة: الإجمالي = مجموع الأسطر
+  let subtotal = 0;
   const rows = p.items.map((it) => {
-    const lineTotal = r2(Math.max(0, it.price * it.qty));
-    return { productId: it.productId, code: it.code, name: it.name, unit: it.unit, qty: it.qty, price: it.price, discount: 0, total: lineTotal };
+    const lineTotal = r2(Math.max(0, it.price * it.qty - it.discount));
+    subtotal += lineTotal;
+    return { productId: it.productId, code: it.code, name: it.name, unit: it.unit, qty: it.qty, price: it.price, discount: it.discount, total: lineTotal };
   });
-  const subtotal = r2(rows.reduce((s, r) => s + r.total, 0));
-  const discountPercent = 0;
-  const discountValue = 0;
-  const total = subtotal;
-  // المدفوع لا يتجاوز إجمالي الفاتورة؛ الزيادة تُعالج بالرصيد الدائن أو تُسلَّم للعميل
-  const paid = r2(Math.max(0, Math.min(total, p.installment ? p.installment.downPayment : p.paid || 0)));
-  const credit = p.installment ? 0 : r2(Math.max(0, p.credit || 0));
-  if (credit > 0 && !p.customerId) throw new Error("اختر عميلاً لتنزيل الزيادة على حسابه");
+  subtotal = r2(subtotal);
+  const discountPercent = Math.min(100, Math.max(0, p.discountPercent || 0));
+  const discountValue = r2(subtotal * discountPercent / 100);
+  const total = r2(subtotal - discountValue);
+  const paid = r2(Math.max(0, p.installment ? p.installment.downPayment : p.paid || 0));
   const remaining = r2(total - paid);
-  const number = Number.parseInt(await getSetting("next_invoice", "1"), 10);
-  // الرصيد قبل هذه الفاتورة، ويُطبع على الإيصال
-  const previousBalance = p.customerId
-    ? r2((await db.select().from(customers).where(eq(customers.id, p.customerId)).limit(1))[0]?.balance ?? 0)
-    : null;
+  const number = Number.parseInt(await getSetting("next_invoice", "4016"), 10);
   const inserted = await db.insert(invoices).values({
     number, customerId: p.customerId, customerName: p.customerName || "عميل نقدي",
     paymentMethod: p.paymentMethod || "نقدي", saleType: p.saleType || "نقدي",
@@ -195,12 +172,12 @@ export async function saveInvoice(p: SavePayload): Promise<SavedInvoice> {
   let newCustomerBalance = 0;
   if (p.customerId) {
     const current = await db.select().from(customers).where(eq(customers.id, p.customerId)).limit(1);
-    newCustomerBalance = r2((current[0]?.balance ?? 0) + remaining + interestValue - credit);
+    newCustomerBalance = r2((current[0]?.balance ?? 0) + remaining + interestValue);
     await db.update(customers).set({ balance: newCustomerBalance }).where(eq(customers.id, p.customerId));
   }
   if (paid > 0) await db.insert(treasuryMovements).values({ direction: "وارد", source: "مبيعات", reference: `بيع-${number}`, partyName: p.customerName || "عميل نقدي", amount: paid, notes: p.saleType === "تقسيط" ? "مقدم تعاقد تقسيط" : "مدفوع فاتورة مبيعات" });
   await setSetting("next_invoice", String(number + 1));
-  return { id: invoiceId, number, total, paid, remaining, customerName: p.customerName || "عميل نقدي", createdAt: inserted[0].createdAt.toISOString(), newCustomerBalance, nextInvoiceNumber: number + 1, installmentPlanId, installmentIds, previousBalance, overpayCredit: credit };
+  return { id: invoiceId, number, total, paid, remaining, customerName: p.customerName || "عميل نقدي", createdAt: inserted[0].createdAt.toISOString(), newCustomerBalance, nextInvoiceNumber: number + 1, installmentPlanId, installmentIds };
 }
 
 export async function markInvoicePrinted(number: number): Promise<void> {

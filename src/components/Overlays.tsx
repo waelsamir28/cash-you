@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Bootstrap, Customer, Product, ShopInfo, InvoiceRow } from "@/lib/types";
-import type { ReceiptPrefs } from "@/lib/ui-prefs";
+import { useEffect, useRef, useState } from "react";
+import type { Bootstrap, InvoiceRow } from "@/lib/types";
 import type { Draft, Totals } from "@/lib/draft";
 import { lineTotal } from "@/lib/draft";
 import { apiFetch } from "@/lib/offline-sync";
@@ -79,82 +78,6 @@ export function Modal({
         </div>
         <div className="p-4">{children}</div>
       </div>
-    </div>
-  );
-}
-
-/* ============================ رسالة الترحيب الوسطية ============================ */
-
-/**
- * شاشة ترحيب كاملة بعد تسجيل الدخول: شعار المحل واسمه، وتختفي تلقائياً بعد ثلاث ثوانٍ (أو بالضغط عليها).
- */
-export function WelcomeToast({
-  name,
-  detail,
-  shopName,
-  logo,
-  onDone,
-}: {
-  name: string;
-  detail?: string;
-  shopName: string;
-  logo: string;
-  onDone: () => void;
-}) {
-  // نحتفظ بأحدث onDone في ref حتى لا تُعاد مؤقتات الإخفاء مع كل تحديث للساعة
-  const doneRef = useRef(onDone);
-  useEffect(() => {
-    doneRef.current = onDone;
-  }, [onDone]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => doneRef.current(), 3000);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  return (
-    <div
-      className="fixed inset-0 z-[120] grid place-items-center bg-ink-950/90 backdrop-blur-md cy-no-print"
-      dir="rtl"
-      role="status"
-      aria-live="polite"
-    >
-      <button
-        type="button"
-        onClick={() => doneRef.current()}
-        className="cy-toast-pop relative w-[min(92vw,460px)] overflow-hidden rounded-[28px] border border-white/15 bg-ink-900 px-8 py-9 text-center shadow-[0_40px_120px_-30px_rgba(0,0,0,.95)]"
-      >
-        <span className="pointer-events-none absolute -top-16 -right-10 h-44 w-44 rounded-full bg-cash-cyan/20 blur-3xl" />
-        <span className="pointer-events-none absolute -bottom-16 -left-10 h-44 w-44 rounded-full bg-amber-brand/20 blur-3xl" />
-
-        <span className="cy-float relative mx-auto grid h-28 w-28 place-items-center rounded-3xl bg-white p-2 shadow-[0_18px_40px_-12px_rgba(245,158,11,.7)]">
-          {logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logo} alt={shopName} className="max-h-full max-w-full object-contain" />
-          ) : (
-            <IcoLogo className="w-24 h-24" />
-          )}
-        </span>
-
-        <h1 className="relative mt-5 text-[24px] font-black leading-snug text-white">{shopName}</h1>
-        <p className="relative mt-3 text-[18px] font-black text-amber-brand">أهلاً بك، {name}</p>
-        <p className="relative mt-1.5 text-[12.5px] font-bold leading-6 text-slate-300">
-          {detail ?? "تم تسجيل الدخول بنجاح — نتمنى لك يوماً موفقاً"}
-        </p>
-
-        <span className="relative mt-6 block h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-          <span className="cy-toast-bar relative block h-full overflow-hidden rounded-full bg-gradient-to-l from-amber-brand to-cash-cyan">
-            <span className="cy-bar-sweep pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full bg-white/60 blur-[2px]" />
-          </span>
-        </span>
-        <p className="relative mt-2 text-[10px] font-bold text-slate-500">تختفي تلقائياً بعد 3 ثوانٍ · اضغط للمتابعة</p>
-
-        <footer className="relative mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-white/10 pt-3.5 text-[11.5px] font-bold text-slate-400">
-          <span>تصميم وتنفيذ</span>
-          <span className="font-black text-white">م/وائل الجمال</span>
-          <span className="h-3 w-px bg-amber-brand/70" aria-hidden />
-          <span dir="ltr" className="cy-num font-black tracking-[0.08em] text-cash-cyan">01222355769</span>
-        </footer>
-      </button>
     </div>
   );
 }
@@ -241,79 +164,9 @@ export function CustomerDisplay({
   onClose: () => void;
 }) {
   const endRef = useRef<HTMLDivElement | null>(null);
-  // الافتراضي: الإجمالي والباقي فقط. يتذكر الاختيار على الجهاز
-  const [totalOnly, setTotalOnly] = useState<boolean>(() =>
-    typeof window === "undefined" ? true : window.localStorage.getItem("cy-customer-screen") !== "full",
-  );
-  const toggleView = () => {
-    setTotalOnly((v) => {
-      window.localStorage.setItem("cy-customer-screen", v ? "full" : "totals");
-      return !v;
-    });
-  };
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [draft.items.length]);
-
-  const viewToggle = (
-    <button
-      onClick={toggleView}
-      className="h-9 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[12.5px] font-bold cy-press"
-    >
-      {totalOnly ? "عرض الأصناف" : "الإجمالي فقط"}
-    </button>
-  );
-
-  if (totalOnly) {
-    const owed = totals.remaining > 0 ? totals.remaining : 0;
-    return (
-      <div className="fixed inset-0 z-[90] cy-mesh cy-grain text-white flex flex-col cy-no-print" dir="rtl">
-        <div className="flex items-center gap-3 px-5 h-16 border-b border-white/10">
-          <IcoLogo className="w-10 h-10" />
-          <div>
-            <div className="font-black tracking-[0.18em] text-lg">
-              CASH<span className="text-amber-brand"> YOU</span>
-            </div>
-            <div className="text-[11px] text-slate-400">{shopName}</div>
-          </div>
-          <div className="mr-auto flex items-center gap-2">
-            {viewToggle}
-            <button
-              onClick={onClose}
-              className="h-9 px-4 rounded-xl bg-white/10 hover:bg-cash-red border border-white/15 text-[12.5px] font-bold cy-press"
-            >
-              إغلاق (Esc)
-            </button>
-          </div>
-        </div>
-        <div className="flex-1 grid place-items-center p-6">
-          <div className="w-full max-w-4xl text-center">
-            <div className="text-[22px] font-black text-slate-300">الإجمالي المستحق</div>
-            <div className="text-[clamp(72px,18vw,200px)] leading-none font-black cy-num text-amber-brand mt-2">
-              {money(totals.total)}
-            </div>
-            {totals.change > 0 && (
-              <>
-                <div className="mt-8 text-[22px] font-black text-slate-300">الباقي للعميل</div>
-                <div className="text-[clamp(56px,12vw,140px)] leading-none font-black cy-num text-cash-green mt-2">
-                  {money(totals.change)}
-                </div>
-              </>
-            )}
-            {owed > 0 && (
-              <>
-                <div className="mt-8 text-[22px] font-black text-slate-300">المتبقي على العميل</div>
-                <div className="text-[clamp(56px,12vw,140px)] leading-none font-black cy-num text-cash-red mt-2">
-                  {money(owed)}
-                </div>
-              </>
-            )}
-            <p className="mt-10 text-[18px] font-black text-amber-brand">شكراً لتعاملكم معنا</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="fixed inset-0 z-[90] cy-mesh cy-grain text-white flex flex-col cy-no-print" dir="rtl">
@@ -329,7 +182,6 @@ export function CustomerDisplay({
           <span className="text-[13px] font-bold text-slate-300">
             فاتورة رقم <span className="cy-num text-amber-brand font-black">{draft.number}</span>
           </span>
-          {viewToggle}
           <button
             onClick={onClose}
             className="h-9 px-4 rounded-xl bg-white/10 hover:bg-cash-red border border-white/15 text-[12.5px] font-bold cy-press"
@@ -426,145 +278,116 @@ export type ReceiptData = {
   customerName: string;
   paymentMethod: string;
   saleType: string;
+  discountPercent: number;
   subtotal: number;
   total: number;
   paid: number;
   remaining: number;
-  /** الرصيد قبل الفاتورة؛ null للبيع النقدي */
-  previousBalance?: number | null;
-  /** قيمة الزيادة التي نُزّلت على حساب العميل */
-  overpayCredit?: number;
   items: { name: string; code: string; qty: number; price: number; total: number; unit: string }[];
 };
-
-/** ورقة الإيصال نفسها (تُستخدم في المعاينة قبل الحفظ وبعده) */
-export function ReceiptPaper({ receipt, shop, prefs }: { receipt: ReceiptData; shop: ShopInfo; prefs: ReceiptPrefs }) {
-  const width = prefs.paperWidth === 58 ? 232 : 300;
-  return (
-    <div
-      id="cy-print-area"
-      style={{ width }}
-      className="cy-rcpt mx-auto bg-white text-black border border-dashed border-slate-400 rounded-lg p-3 text-[11.5px]"
-    >
-      <div className="cy-rcpt-head text-center">
-        {prefs.showLogo && shop.logo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={shop.logo} alt={shop.name} className="mx-auto mb-1 h-14 object-contain" />
-        ) : (
-          <div className="font-black text-[16px] tracking-widest">CASH YOU</div>
-        )}
-        <div className="font-bold text-[12px]">{shop.name}</div>
-        {prefs.showAddress && shop.address && <div className="text-[10.5px]">{shop.address}</div>}
-        {prefs.showPhone && shop.phone && <div className="cy-num">تليفون: {shop.phone}</div>}
-      </div>
-      <div className="border-b border-dashed border-slate-400 my-2" />
-      <div className="grid grid-cols-2 gap-y-0.5 cy-num text-center">
-        <span className="font-bold text-right">رقم الفاتورة</span>
-        <span className="text-left">{receipt.number}</span>
-        {prefs.showDateTime && (
-          <>
-            <span className="font-bold text-right">التاريخ</span>
-            <span className="text-left">{shortStamp(receipt.createdAt)}</span>
-          </>
-        )}
-        <span className="font-bold text-right">العميل</span>
-        <span className="text-left truncate">{receipt.customerName}</span>
-        <span className="font-bold text-right">النوع / الدفع</span>
-        <span className="text-left">
-          {receipt.saleType} / {receipt.paymentMethod}
-        </span>
-      </div>
-      <div className="border-b border-dashed border-slate-400 my-2" />
-      <table className="w-full">
-        <thead>
-          <tr className="font-black border-b border-slate-300">
-            <th className="text-center py-0.5">الصنف</th>
-            <th className="text-center w-9">كمية</th>
-            <th className="text-center w-12">سعر</th>
-            <th className="text-center w-14">إجمالي</th>
-          </tr>
-        </thead>
-        <tbody className="cy-num">
-          {receipt.items.map((it, i) => (
-            <tr key={i} className="align-top">
-              <td className="text-right py-0.5 leading-tight">{it.name}</td>
-              <td className="text-center">{qtyText(it.qty)}</td>
-              <td className="text-center">{money(it.price)}</td>
-              <td className="text-center font-bold">{money(it.total)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="border-b border-dashed border-slate-400 my-2" />
-      <div className="space-y-0.5 cy-num">
-        {receipt.previousBalance != null && <Row2 k="الرصيد السابق" v={money(receipt.previousBalance)} />}
-        <Row2 k="الإجمالي" v={money(receipt.total)} big />
-        <Row2 k="المدفوع" v={money(receipt.paid)} />
-        <Row2 k={receipt.remaining < 0 ? "الباقي للزبون" : "المتبقي"} v={money(Math.abs(receipt.remaining))} />
-        {(receipt.overpayCredit ?? 0) > 0 && <Row2 k="تنزيل على الحساب" v={money(receipt.overpayCredit ?? 0)} />}
-      </div>
-      <div className="border-b border-dashed border-slate-400 my-2" />
-      <div className="text-center font-bold leading-relaxed">
-        {prefs.footerText && <div className="mt-1">{prefs.footerText}</div>}
-      </div>
-    </div>
-  );
-}
 
 export function ReceiptModal({
   receipt,
   shop,
-  prefs,
-  autoPrint = false,
   onClose,
 }: {
   receipt: ReceiptData;
-  shop: ShopInfo;
-  prefs: ReceiptPrefs;
-  autoPrint?: boolean;
+  shop: { name: string; phone: string };
   onClose: () => void;
 }) {
   const [printed, setPrinted] = useState(false);
-
-  const doPrint = useCallback(() => {
-    setPrinted(true);
-    void apiFetch("/api/invoices", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number: receipt.number }),
-    }).catch(() => undefined);
-    window.print();
-  }, [receipt.number]);
-
-  useEffect(() => {
-    if (!autoPrint) return;
-    const t = window.setTimeout(doPrint, 300);
-    return () => window.clearTimeout(t);
-  }, [autoPrint, doPrint]);
-
   return (
     <Modal
       title={`تم حفظ الفاتورة رقم ${receipt.number}`}
-      subtitle={`معاينة الإيصال — ${prefs.paperWidth} مم`}
+      subtitle="معاينة الإيصال قبل الطباعة — 80 مم"
       onClose={onClose}
       width="max-w-md"
     >
-      <div className="cy-scroll max-h-[52vh] overflow-y-auto">
-        <ReceiptPaper receipt={receipt} shop={shop} prefs={prefs} />
+      <div
+        id="cy-print-area"
+        className="mx-auto w-[300px] bg-white text-black border border-dashed border-slate-400 rounded-lg p-3 text-[11.5px] cy-scroll max-h-[52vh] overflow-y-auto"
+      >
+        <div className="text-center">
+          <div className="font-black text-[16px] tracking-widest">CASH YOU</div>
+          <div className="font-bold text-[12px]">{shop.name}</div>
+          <div className="cy-num">تليفون: {shop.phone}</div>
+          <div className="border-b border-dashed border-slate-400 my-2" />
+        </div>
+        <div className="grid grid-cols-2 gap-y-0.5 cy-num">
+          <span className="font-bold">رقم الفاتورة</span>
+          <span className="text-left">{receipt.number}</span>
+          <span className="font-bold">التاريخ</span>
+          <span className="text-left">{shortStamp(receipt.createdAt)}</span>
+          <span className="font-bold">العميل</span>
+          <span className="text-left truncate">{receipt.customerName}</span>
+          <span className="font-bold">النوع / الدفع</span>
+          <span className="text-left">
+            {receipt.saleType} / {receipt.paymentMethod}
+          </span>
+        </div>
+        <div className="border-b border-dashed border-slate-400 my-2" />
+        <table className="w-full">
+          <thead>
+            <tr className="font-black">
+              <th className="text-right">الصنف</th>
+              <th className="text-center w-9">كمية</th>
+              <th className="text-center w-12">سعر</th>
+              <th className="text-left w-14">إجمالي</th>
+            </tr>
+          </thead>
+          <tbody className="cy-num">
+            {receipt.items.map((it, i) => (
+              <tr key={i} className="align-top">
+                <td className="text-right py-0.5 leading-tight">{it.name}</td>
+                <td className="text-center">{qtyText(it.qty)}</td>
+                <td className="text-center">{money(it.price)}</td>
+                <td className="text-left font-bold">{money(it.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="border-b border-dashed border-slate-400 my-2" />
+        <div className="space-y-0.5 cy-num">
+          <Row2 k="الإجمالي قبل الخصم" v={money(receipt.subtotal)} />
+          {receipt.discountPercent > 0 && (
+            <Row2 k={`الخصم (${receipt.discountPercent}%)`} v={money(receipt.subtotal - receipt.total)} />
+          )}
+          <Row2 k="الصافي" v={money(receipt.total)} big />
+          <Row2 k="المدفوع" v={money(receipt.paid)} />
+          <Row2
+            k={receipt.remaining < 0 ? "الباقي للزبون" : "المتبقي"}
+            v={money(Math.abs(receipt.remaining))}
+          />
+        </div>
+        <div className="border-b border-dashed border-slate-400 my-2" />
+        <div className="text-center font-bold leading-relaxed">
+          <div>الدعم الفني : م / وائل الجمال</div>
+          <div className="cy-num">01222355769</div>
+          <div className="mt-1">شكراً لزيارتكم — البضاعة المباعة ترد خلال 14 يوم</div>
+        </div>
       </div>
+
       <div className="flex gap-2 mt-4 cy-no-print">
         <button
-          onClick={doPrint}
-          className="cy-btn flex-1 h-11 rounded-xl bg-ink-800 text-white font-black cy-press flex items-center justify-center gap-2 hover:bg-ink-900"
+          onClick={() => {
+            setPrinted(true);
+            void apiFetch("/api/invoices", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ number: receipt.number }),
+            }).catch(() => undefined);
+            window.print();
+          }}
+          className="flex-1 h-11 rounded-xl bg-ink-800 text-white font-black cy-press flex items-center justify-center gap-2 hover:bg-ink-900"
         >
           <IcoPrint className="w-4 h-4" />
           {printed ? "إعادة الطباعة" : "طباعة الإيصال"}
         </button>
         <button
           onClick={onClose}
-          className="cy-btn h-11 px-5 rounded-xl bg-slate-200 text-ink-800 font-black cy-press hover:bg-slate-300"
+          className="h-11 px-5 rounded-xl bg-slate-200 text-ink-800 font-black cy-press hover:bg-slate-300"
         >
-          إغلاق
+          إلغاء
         </button>
       </div>
     </Modal>
@@ -577,90 +400,6 @@ function Row2({ k, v, big }: { k: string; v: string; big?: boolean }) {
       <span>{k}</span>
       <span>{v}</span>
     </div>
-  );
-}
-
-/* ============================ عرض صنف / عميل (من البحث العام) ============================ */
-
-export function ItemViewDialog({
-  product,
-  categoryName,
-  onAdd,
-  onClose,
-}: {
-  product: Product;
-  categoryName: string;
-  onAdd: () => void;
-  onClose: () => void;
-}) {
-  const rows: [string, string][] = [
-    ["الكود", product.code],
-    ["التصنيف", categoryName],
-    ["الوحدة", product.unit || "—"],
-    ["سعر البيع", money(product.price)],
-    ["سعر الجملة", money(product.wholesalePrice)],
-    ["الرصيد الحالي", qtyText(product.stock)],
-  ];
-  return (
-    <Modal title={product.name} subtitle="بيانات الصنف" onClose={onClose} width="max-w-md">
-      <div className="grid grid-cols-2 gap-2">
-        {rows.map(([k, v]) => (
-          <div key={k} className="rounded-xl bg-paper-2 border border-line px-3 py-2">
-            <div className="text-[10.5px] font-black text-slate-500">{k}</div>
-            <div className="cy-num font-black text-ink-900 text-[14px] mt-0.5 truncate">{v}</div>
-          </div>
-        ))}
-      </div>
-      <div className="flex gap-2 mt-4">
-        <button
-          onClick={onAdd}
-          disabled={product.stock <= 0}
-          className="flex-1 h-11 rounded-xl bg-cash-green text-white font-black cy-press hover:bg-cash-green-deep disabled:opacity-40"
-        >
-          إضافة إلى الفاتورة
-        </button>
-        <button onClick={onClose} className="h-11 px-5 rounded-xl bg-slate-200 text-ink-800 font-black cy-press hover:bg-slate-300">
-          إغلاق
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-export function CustomerViewDialog({
-  customer,
-  onUse,
-  onClose,
-}: {
-  customer: Customer;
-  onUse: () => void;
-  onClose: () => void;
-}) {
-  const rows: [string, string][] = [
-    ["التليفون", customer.phone || "—"],
-    ["العنوان", customer.address || "—"],
-    ["الرصيد الحالي", money(customer.balance)],
-    ["الرصيد الافتتاحي", money(customer.openingBalance)],
-  ];
-  return (
-    <Modal title={customer.name} subtitle="بيانات العميل" onClose={onClose} width="max-w-md" tone="amber">
-      <div className="grid grid-cols-2 gap-2">
-        {rows.map(([k, v]) => (
-          <div key={k} className="rounded-xl bg-paper-2 border border-line px-3 py-2">
-            <div className="text-[10.5px] font-black text-slate-500">{k}</div>
-            <div className="cy-num font-black text-ink-900 text-[14px] mt-0.5 truncate">{v}</div>
-          </div>
-        ))}
-      </div>
-      <div className="flex gap-2 mt-4">
-        <button onClick={onUse} className="flex-1 h-11 rounded-xl bg-ink-800 text-white font-black cy-press hover:bg-ink-900">
-          اختيار في الفاتورة الحالية
-        </button>
-        <button onClick={onClose} className="h-11 px-5 rounded-xl bg-slate-200 text-ink-800 font-black cy-press hover:bg-slate-300">
-          إغلاق
-        </button>
-      </div>
-    </Modal>
   );
 }
 
@@ -744,8 +483,6 @@ export function PromptDialog({
     </Modal>
   );
 }
-
-/* ============================ خصم (للمشتريات والمرتجعات فقط) ============================ */
 
 export function DiscountDialog({
   current,
@@ -853,33 +590,6 @@ export function DiscountDialog({
 }
 
 /* ============================ تفاصيل فاتورة ============================ */
-
-/** اختصارات لوحة المفاتيح (F1) */
-export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  const rows: [string, string][] = [
-    ["F1", "عرض هذه الشاشة"],
-    ["F3", "التركيز على حقل الباركود"],
-    ["F4", "فاتورة جديدة"],
-    ["F5", "حفظ"],
-    ["F10", "حفظ وطباعة"],
-    ["F11", "خصم (شاشة المشتريات والمرتجعات)"],
-    ["F12", "دفع كامل"],
-    ["Ctrl + K", "بحث عام"],
-    ["Esc", "إغلاق النافذة الحالية"],
-  ];
-  return (
-    <Modal title="اختصارات لوحة المفاتيح" subtitle="استخدمها لتسريع العمل" onClose={onClose} width="max-w-md">
-      <div className="grid gap-1.5">
-        {rows.map(([key, text]) => (
-          <div key={key} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <span className="text-[13px] font-bold text-ink-800">{text}</span>
-            <kbd className="cy-num rounded-md bg-ink-800 px-2 py-0.5 text-[12px] font-black text-white">{key}</kbd>
-          </div>
-        ))}
-      </div>
-    </Modal>
-  );
-}
 
 export function InvoiceDetail({
   invoice,
@@ -990,6 +700,125 @@ export function CloseConfirm({
         </button>
       </div>
     </Modal>
+  );
+}
+
+/* ============================ عارض كود المصدر ============================ */
+
+const FILES = [
+  { path: "/desktop/CashYou.vbproj", name: "CashYou.vbproj", desc: "ملف المشروع .NET 8" },
+  { path: "/desktop/App.xaml", name: "App.xaml", desc: "تعريف التطبيق والموارد" },
+  { path: "/desktop/Models.vb", name: "Models.vb", desc: "كيانات البيانات العربية" },
+  { path: "/desktop/Database.vb", name: "Database.vb", desc: "طبقة SQLite" },
+  { path: "/desktop/MainWindow.xaml", name: "MainWindow.xaml", desc: "واجهة WPF كاملة RTL" },
+  { path: "/desktop/MainWindow.xaml.vb", name: "MainWindow.xaml.vb", desc: "منطق شاشة البيع والتقسيط" },
+  { path: "/desktop/DatabaseExtended.vb", name: "DatabaseExtended.vb", desc: "المشتريات والمرتجعات والخزينة SQLite" },
+  { path: "/desktop/ModulesWindow.xaml", name: "ModulesWindow.xaml", desc: "كل وحدات الإدارة RTL" },
+  { path: "/desktop/ModulesWindow.xaml.vb", name: "ModulesWindow.xaml.vb", desc: "المخازن والحسابات والأقساط" },
+];
+
+export function SourceScreen() {
+  const [active, setActive] = useState(FILES[4]);
+  const [code, setCode] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetch(active.path)
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error("404"))))
+      .then((t) => alive && setCode(t))
+      .catch(() => alive && setCode("' تعذر تحميل الملف"))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [active]);
+
+  const download = () => {
+    const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = active.name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <section className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 p-2 bg-paper" dir="rtl">
+      <aside className="lg:w-[260px] shrink-0 rounded-xl bg-ink-800 border border-black/40 overflow-hidden flex flex-col">
+        <div className="px-3 py-2.5 border-b border-white/10">
+          <h2 className="text-white font-black text-[14px]">كود المصدر — VB.NET / WPF</h2>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            نفس التطبيق كبرنامج سطح مكتب .NET 8 + SQLite
+          </p>
+        </div>
+        <div className="flex-1 overflow-y-auto cy-scroll-dark p-1.5 space-y-1">
+          {FILES.map((f) => (
+            <button
+              key={f.path}
+              onClick={() => setActive(f)}
+              className={`w-full text-right rounded-lg px-2.5 py-2 cy-press transition-colors ${
+                active.path === f.path
+                  ? "bg-amber-brand text-ink-900"
+                  : "bg-white/5 text-slate-200 hover:bg-white/12"
+              }`}
+            >
+              <div className="text-[12.5px] font-black font-mono" dir="ltr">
+                {f.name}
+              </div>
+              <div
+                className={`text-[11px] mt-0.5 ${active.path === f.path ? "text-ink-800/80" : "text-slate-400"}`}
+              >
+                {f.desc}
+              </div>
+            </button>
+          ))}
+        </div>
+        <div className="p-2 border-t border-white/10 flex gap-1.5">
+          <button
+            onClick={() => {
+              void navigator.clipboard?.writeText(code);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            }}
+            className="flex-1 h-9 rounded-lg bg-white/10 text-white text-[12px] font-black cy-press hover:bg-white/20 flex items-center justify-center gap-1.5"
+          >
+            {copied ? <IcoCheck className="w-3.5 h-3.5" /> : <IcoCopy className="w-3.5 h-3.5" />}
+            {copied ? "تم النسخ" : "نسخ"}
+          </button>
+          <button
+            onClick={download}
+            className="flex-1 h-9 rounded-lg bg-cash-green text-white text-[12px] font-black cy-press hover:bg-cash-green-deep flex items-center justify-center gap-1.5"
+          >
+            <IcoDownload className="w-3.5 h-3.5" />
+            تنزيل
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex-1 min-h-0 rounded-xl bg-ink-950 border border-black/50 overflow-hidden flex flex-col">
+        <div className="h-9 px-3 flex items-center gap-2 bg-ink-900 border-b border-white/10">
+          <span className="flex gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-cash-red" />
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-brand" />
+            <span className="w-2.5 h-2.5 rounded-full bg-cash-green" />
+          </span>
+          <span className="text-[12px] font-mono text-slate-400" dir="ltr">
+            CASH YOU / {active.name}
+          </span>
+          <span className="mr-auto text-[11px] font-bold text-slate-500 cy-num">
+            {code.split("\n").length} سطر
+          </span>
+        </div>
+        <pre
+          dir="ltr"
+          className="flex-1 min-h-0 overflow-auto cy-scroll-dark p-3 text-[12px] leading-[1.6] font-mono text-slate-200 whitespace-pre"
+        >
+          {loading ? "جارٍ التحميل..." : code}
+        </pre>
+      </div>
+    </section>
   );
 }
 

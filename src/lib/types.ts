@@ -160,35 +160,6 @@ export type LineItem = {
   discount: number;
 };
 
-export type SessionUser = {
-  id: number;
-  username: string;
-  fullName: string;
-  role: "owner" | "cashier";
-};
-
-export type TrialLimitKey = "products" | "invoices" | "customers" | "suppliers";
-
-export type LicenseInfo = {
-  active: boolean;
-  validUntil: string | null;
-  daysLeft: number;
-};
-
-export type TrialStatus = {
-  trial: boolean;
-  /** هل النسخة مفعّلة بكود HMAC */
-  licensed: boolean;
-  /** تفاصيل الترخيص المدفوع */
-  license: LicenseInfo;
-  startedAt: string | null;
-  endsAt: string | null;
-  daysLeft: number;
-  expired: boolean;
-  usage: Record<TrialLimitKey, number>;
-  limits: Record<TrialLimitKey, number>;
-};
-
 export type Bootstrap = {
   categories: Category[];
   products: Product[];
@@ -207,11 +178,8 @@ export type Bootstrap = {
   summary: Summary;
   nextInvoiceNumber: number;
   nextPurchaseNumber: number;
-  shop: ShopInfo;
-  trial?: TrialStatus;
+  shop: { name: string; phone: string };
 };
-
-export type ShopInfo = { name: string; phone: string; address: string; logo: string };
 
 export type InstallmentInput = {
   downPayment: number;
@@ -234,10 +202,6 @@ export type SavedInvoice = {
   nextInvoiceNumber: number;
   installmentPlanId?: number;
   installmentIds?: number[];
-  /** الرصيد قبل الفاتورة (للعميل فقط) */
-  previousBalance?: number | null;
-  /** المبلغ الذي نُزّل على حساب العميل من الزيادة */
-  overpayCredit?: number;
 };
 
 export type ModuleKind =
@@ -252,9 +216,4 @@ export type ModuleKind =
   | "installments"
   | "expenses"
   | "treasury"
-  | "reports"
-  | "users"
-  | "activation"
-  | "backup"
-  | "lastInvoice"
-  | "settings";
+  | "reports";

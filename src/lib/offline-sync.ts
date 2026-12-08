@@ -114,18 +114,17 @@ function applyOffline(data: Bootstrap, url: string, method: string, body: any): 
 
   if (path === "/api/invoices") {
     const items = Array.isArray(body.items) ? body.items : [];
-    const subtotal = r2(items.reduce((sum: number, item: any) => sum + Math.max(0, Number(item.price) * Number(item.qty)), 0));
-    const total = subtotal;
-    const paid = r2(Math.max(0, Math.min(total, Number(body.installment?.downPayment ?? body.paid ?? 0))));
-    const credit = body.installment ? 0 : r2(Math.max(0, Number(body.credit ?? 0)));
+    const subtotal = r2(items.reduce((sum: number, item: any) => sum + Math.max(0, Number(item.price) * Number(item.qty) - Number(item.discount ?? 0)), 0));
+    const discountPercent = Math.max(0, Math.min(100, Number(body.discountPercent ?? 0)));
+    const total = r2(subtotal - subtotal * discountPercent / 100);
+    const paid = r2(Math.max(0, Number(body.installment?.downPayment ?? body.paid ?? 0)));
     const remaining = r2(total - paid);
     const number = data.nextInvoiceNumber;
     const id = temp();
     const customerName = String(body.customerName || "عميل نقدي");
     const createdAt = now;
     const customer = data.customers.find((row) => row.id === body.customerId);
-    const previousBalance = customer ? customer.balance : null;
-    if (customer && remaining - credit !== 0) customer.balance = r2(customer.balance + remaining - credit);
+    if (customer && remaining > 0) customer.balance = r2(customer.balance + remaining);
     for (const item of items) {
       const product = data.products.find((row) => row.id === item.productId);
       if (product) product.stock = r2(product.stock - Number(item.qty));
@@ -159,7 +158,7 @@ function applyOffline(data: Bootstrap, url: string, method: string, body: any): 
       }
     }
     data.summary.todaySales = r2(data.summary.todaySales + total);
-    return { result: { id, number, total, paid, remaining, customerName, createdAt, previousBalance, overpayCredit: credit, newCustomerBalance: customer?.balance ?? 0, nextInvoiceNumber: data.nextInvoiceNumber, installmentPlanId, installmentIds }, tempId: id, refs };
+    return { result: { id, number, total, paid, remaining, customerName, createdAt, newCustomerBalance: customer?.balance ?? 0, nextInvoiceNumber: data.nextInvoiceNumber, installmentPlanId, installmentIds }, tempId: id, refs };
   }
 
   if (path === "/api/trade") {
@@ -171,8 +170,6 @@ function applyOffline(data: Bootstrap, url: string, method: string, body: any): 
     const discountPercent = Math.max(0, Math.min(100, Number(body.discountPercent ?? 0)));
     const total = r2(subtotal - subtotal * discountPercent / 100);
     const paid = r2(Math.max(0, Math.min(total, Number(body.paid ?? 0))));
-    const overpay = body.kind === "purchase" ? r2(Math.max(0, Number(body.paid ?? 0) - total)) : 0;
-    const creditBack = overpay > 0 && body.overMode === "credit" ? overpay : 0;
     const party = body.kind === "salesReturn" ? data.customers.find((row) => row.id === Number(body.partyId)) : data.suppliers.find((row) => row.id === Number(body.partyId));
     const partyName = party?.name ?? "";
     const number = body.kind === "purchase" ? data.nextPurchaseNumber++ : Math.max(9001, ...data.returns.map((item) => item.number + 1));
@@ -185,20 +182,18 @@ function applyOffline(data: Bootstrap, url: string, method: string, body: any): 
       else product.stock = r2(product.stock - qty);
       if (body.kind === "purchase") product.cost = Number(item.price);
     }
-    const previousBalance = party ? party.balance : null;
-    if (party && body.kind === "purchase") party.balance = r2(party.balance + total - paid - creditBack);
+    if (party && body.kind === "purchase") party.balance = r2(party.balance + total - paid);
     if (party && body.kind !== "purchase") party.balance = r2(party.balance - total + paid);
     if (body.kind === "purchase") {
       data.summary.todayPurchases = r2(data.summary.todayPurchases + total);
       data.purchases.unshift({ id, number, supplierId: Number(body.partyId), supplierName: partyName, total, paid, remaining: r2(total - paid), createdAt: now });
       treasury(data, "منصرف", "مشتريات", `شراء-${number}`, partyName, paid, "مزامنة مستند شراء مؤجل");
-      if (overpay > 0 && body.overMode === "change") treasury(data, "وارد", "مشتريات", `شراء-${number}`, partyName, overpay, "باقي مسلَّم من المورد للزيادة في الدفع");
     } else {
       data.summary.todayReturns = r2(data.summary.todayReturns + total);
       data.returns.unshift({ id, number, kind: body.kind === "salesReturn" ? "مرتجع مبيعات" : "مرتجع مشتريات", referenceNumber: body.referenceNumber ?? null, partyName, total, cashAmount: paid, createdAt: now });
       treasury(data, body.kind === "salesReturn" ? "منصرف" : "وارد", body.kind === "salesReturn" ? "مرتجع مبيعات" : "مرتجع مشتريات", `مرتجع-${number}`, partyName, paid, "مزامنة مرتجع مؤجل");
     }
-    return { result: { number, subtotal, discountPercent, total, paid, remaining: r2(total - paid), partyName, previousBalance, overpay, overMode: overpay > 0 ? body.overMode : undefined, overpayCredit: creditBack }, tempId: id };
+    return { result: { number, subtotal, discountPercent, total, paid, remaining: r2(total - paid), partyName }, tempId: id };
   }
 
   if (path === "/api/vouchers") {

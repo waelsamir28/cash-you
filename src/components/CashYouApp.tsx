@@ -2,8 +2,7 @@
 
 import { apiFetch, flushOfflineQueue, pendingOfflineCount } from "@/lib/offline-sync";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Bootstrap, Customer, InstallmentInput, InvoiceRow, ModuleKind, PaymentMethod, Product, SessionUser, TrialStatus } from "@/lib/types";
-import { applyPrefs, loadPrefs, savePrefs, type UiPrefs } from "@/lib/ui-prefs";
+import type { Bootstrap, Customer, InstallmentInput, InvoiceRow, ModuleKind, PaymentMethod, Product } from "@/lib/types";
 import { computeTotals, emptyDraft, lineTotal, newLine, type Draft } from "@/lib/draft";
 import { arDate, arTime, money, uid } from "@/lib/format";
 import {
@@ -13,42 +12,33 @@ import {
   sfxCash,
   sfxError,
   sfxKey,
-  sfxOutOfStock,
   sfxRemove,
   sfxSave,
   sfxScan,
   sfxToggle,
 } from "@/lib/sound";
-import { FloatingMenu, GlobalSearch, StatusBar, TabStrip, TitleBar, type Tab } from "@/components/Chrome";
-import { OverpayDialog, SalePreviewDialog } from "@/components/SaleDialogs";
-import { IdleLock } from "@/components/IdleLock";
-import { DesktopUpdateToast } from "@/components/DesktopUpdateToast";
-import { SettingsScreen } from "@/components/SettingsScreen";
+import { IconRail, StatusBar, TabStrip, TitleBar, type Tab } from "@/components/Chrome";
 import { PosScreen, type PosActions } from "@/components/PosScreen";
 import { HomeScreen } from "@/components/HomeScreen";
 import { ProductsScreen, PartiesScreen } from "@/components/ManagementScreens";
 import { TradeScreen } from "@/components/TradeScreen";
 import { ExpensesScreen, InstallmentsScreen, ReportsScreen, TreasuryScreen } from "@/components/FinanceScreens";
 import { InstallmentDialog } from "@/components/InstallmentDialog";
-import { UsersScreen } from "@/components/UsersScreen";
-import { ActivationScreen } from "@/components/ActivationScreen";
-import { BackupPanel } from "@/components/BackupPanel";
+import { ActivationModal } from "@/components/ActivationModal";
 import { readOfflineBootstrap, saveOfflineBootstrap } from "@/lib/offline-cache";
 import {
   CloseConfirm,
   CustomerDisplay,
-  CustomerViewDialog,
+  DiscountDialog,
   InvoiceDetail,
-  ItemViewDialog,
   MinimizedBar,
   PromptDialog,
   ReceiptModal,
   ShutdownScreen,
+  SourceScreen,
   Toasts,
-  WelcomeToast,
   type ReceiptData,
   type Toast,
-  ShortcutsDialog,
 } from "@/components/Overlays";
 
 type Overlay =
@@ -56,33 +46,19 @@ type Overlay =
   | { kind: "customerScreen" }
   | { kind: "addCustomer" }
   | { kind: "addPayment" }
-  | { kind: "productView"; product: Product }
-  | { kind: "customerView"; customer: Customer }
+  | { kind: "discount" }
   | { kind: "close" }
-  | { kind: "receipt"; receipt: ReceiptData; autoPrint: boolean }
-  | { kind: "preview" }
-  | { kind: "overpay"; print: boolean }
+  | { kind: "receipt"; receipt: ReceiptData }
   | { kind: "invoice"; invoice: InvoiceRow }
-  | { kind: "installment"; print: boolean }
-  | { kind: "backup" }
-  | { kind: "shortcuts" };
+  | { kind: "installment"; print: boolean };
 
-export default function CashYouApp({
-  initial,
-  user,
-  onLogout,
-}: {
-  initial: Bootstrap;
-  user: SessionUser | null;
-  onLogout: () => Promise<void> | void;
-}) {
+export default function CashYouApp({ initial }: { initial: Bootstrap }) {
   const [data, setData] = useState<Bootstrap>(initial);
   const [tabs, setTabs] = useState<Tab[]>([
     { id: "home", kind: "home", title: "الرئيسية" },
     { id: "inv-1", kind: "invoice", title: "فاتورة مبيعات" },
   ]);
-  /* يفتح البرنامج على الشاشة الرئيسية، وتبقى فاتورة المبيعات تبويباً جاهزاً */
-  const [activeId, setActiveId] = useState("home");
+  const [activeId, setActiveId] = useState("inv-1");
   const [drafts, setDrafts] = useState<Record<string, Draft>>({
     "inv-1": emptyDraft(initial.nextInvoiceNumber),
   });
@@ -92,37 +68,11 @@ export default function CashYouApp({
   const [minimized, setMinimized] = useState(false);
   const [shutdown, setShutdown] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [trial, setTrial] = useState<TrialStatus | null>(initial.trial ?? null);
-  const [welcome, setWelcome] = useState(true);
-  const [trialOpen, setTrialOpen] = useState(false);
+  const [licenseActive, setLicenseActive] = useState(false);
+  const [licenseOpen, setLicenseOpen] = useState(true);
   const [syncPending, setSyncPending] = useState(0);
   const [online, setOnline] = useState(true);
   const [now, setNow] = useState(() => new Date());
-  const [prefs, setPrefs] = useState<UiPrefs>(() => loadPrefs());
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [settingsFocus, setSettingsFocus] = useState<{ tab: string; nonce: number } | null>(null);
-
-  /* ---------------- تفضيلات الواجهة (الثيم والألوان والأزرار) ---------------- */
-  useEffect(() => {
-    applyPrefs(prefs);
-  }, [prefs]);
-  const updatePrefs = useCallback((next: UiPrefs) => {
-    setPrefs(next);
-    savePrefs(next);
-  }, []);
-
-  useEffect(() => {
-    const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
-  const toggleFullscreen = useCallback(() => {
-    sfxKey();
-    if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    else void document.exitFullscreen?.().catch(() => undefined);
-  }, []);
 
   const barcodeRef = useRef<HTMLInputElement | null>(null);
   const seq = useRef(1);
@@ -148,6 +98,10 @@ export default function CashYouApp({
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+  const markLicenseActive = useCallback(() => {
+    setLicenseActive(true);
+    setLicenseOpen(false);
+  }, []);
 
   /* ---------------- التبويب النشط ---------------- */
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
@@ -161,15 +115,6 @@ export default function CashYouApp({
     const t = window.setTimeout(() => barcodeRef.current?.focus(), 90);
     return () => window.clearTimeout(t);
   }, [activeId, activeKind]);
-
-  /** تعديل مسودة فاتورة بعينها (قد تكون غير النشطة) */
-  const updateDraftOf = useCallback((id: string, fn: (cur: Draft) => Draft) => {
-    setDrafts((prev) => {
-      const cur = prev[id];
-      if (!cur) return prev;
-      return { ...prev, [id]: fn(cur) };
-    });
-  }, []);
 
   const patch = useCallback(
     (p: Partial<Draft>) => {
@@ -198,34 +143,25 @@ export default function CashYouApp({
     return id;
   }, [data.nextInvoiceNumber, tabs]);
 
-  const openLastInvoice = () => {
+  const openSourceTab = useCallback(() => {
+    setTabs((prev) =>
+      prev.some((t) => t.id === "source")
+        ? prev
+        : [...prev, { id: "source", kind: "source", title: "كود المصدر VB.NET" }],
+    );
+    setActiveId("source");
     sfxKey();
-    const last = data.invoices[0];
-    if (!last) {
-      toast("warn", "لا توجد فواتير محفوظة بعد");
-      return;
-    }
-    setOverlay({ kind: "invoice", invoice: last });
-  };
+  }, []);
 
   const openModule = useCallback((kind: ModuleKind, title: string) => {
     if (kind === "invoice") { openInvoiceTab(); return; }
     if (kind === "home") { setActiveId("home"); sfxKey(); return; }
-    if (kind === "backup") { setOverlay({ kind: "backup" }); sfxKey(); return; }
+    if (kind === "source") { openSourceTab(); return; }
     const id = `module-${kind}-${title}`;
     setTabs((prev) => prev.some((t) => t.id === id) ? prev : [...prev, { id, kind, title }]);
     setActiveId(id);
     sfxKey();
-  }, [openInvoiceTab]);
-
-  /** فتح الإعدادات على قسم بعينه (مثلاً تخصيص القائمة) */
-  const openSettings = useCallback(
-    (tab: string) => {
-      setSettingsFocus({ tab, nonce: Date.now() });
-      openModule("settings", "الإعدادات");
-    },
-    [openModule],
-  );
+  }, [openInvoiceTab, openSourceTab]);
 
   const refreshData = useCallback(async () => {
     try {
@@ -289,36 +225,30 @@ export default function CashYouApp({
   );
 
   /* ---------------- إضافة الأصناف ---------------- */
-  const addProductTo = useCallback(
-    (id: string, p: Product, qty = 1) => {
-      updateDraftOf(id, (cur) => {
+  const addProduct = useCallback(
+    (p: Product, qty = 1) => {
+      setDrafts((prev) => {
+        const cur = prev[activeId];
+        if (!cur) return prev;
         const existing = cur.items.find((li) => li.productId === p.id);
+        let items;
+        let lastUid: string;
         if (existing) {
-          return {
-            ...cur,
-            items: cur.items.map((li) => (li.uid === existing.uid ? { ...li, qty: li.qty + qty } : li)),
-            lastAddedUid: existing.uid,
-          };
+          lastUid = existing.uid;
+          items = cur.items.map((li) =>
+            li.uid === existing.uid ? { ...li, qty: li.qty + qty } : li,
+          );
+        } else {
+          const li = newLine(p.id, p.code, p.name, p.unit, p.price);
+          lastUid = li.uid;
+          items = [...cur.items, li];
         }
-        const li = newLine(p.id, p.code, p.name, p.unit, p.price);
-        return { ...cur, items: [...cur.items, { ...li, qty }], lastAddedUid: li.uid };
+        return { ...prev, [activeId]: { ...cur, items, lastAddedUid: lastUid } };
       });
-      if (p.stock <= 0) sfxOutOfStock();
-      else sfxAdd();
+      sfxAdd();
       if (p.stock <= 0) toast("warn", `تنبيه: رصيد الصنف «${p.name}» نفد من المخزون`);
     },
-    [updateDraftOf, toast],
-  );
-
-  const addProduct = useCallback((p: Product, qty = 1) => addProductTo(activeId, p, qty), [activeId, addProductTo]);
-
-  /** إضافة صنف من أي مكان (البحث العام): يفتح فاتورة جديدة إن لم تكن فاتورة نشطة */
-  const addProductAnywhere = useCallback(
-    (p: Product) => {
-      if (activeTab?.kind === "invoice") addProductTo(activeId, p);
-      else addProductTo(openInvoiceTab(), p);
-    },
-    [activeTab, activeId, addProductTo, openInvoiceTab],
+    [activeId, toast],
   );
 
   const addByCode = useCallback(
@@ -342,7 +272,7 @@ export default function CashYouApp({
   );
 
   const updateLine = useCallback(
-    (lineUid: string, p: Partial<{ qty: number; price: number }>) => {
+    (lineUid: string, p: Partial<{ qty: number; price: number; discount: number }>) => {
       setDrafts((prev) => {
         const cur = prev[activeId];
         if (!cur) return prev;
@@ -412,7 +342,7 @@ export default function CashYouApp({
 
   /* ---------------- الحفظ ---------------- */
   const save = useCallback(
-    async (print: boolean, installment?: InstallmentInput, opts?: { skipPreview?: boolean; overMode?: "change" | "credit" }) => {
+    async (print: boolean, installment?: InstallmentInput) => {
       if (saving) return;
       if (activeTab?.kind !== "invoice") {
         toast("warn", "افتح تبويب فاتورة مبيعات أولاً");
@@ -432,25 +362,9 @@ export default function CashYouApp({
         setOverlay({ kind: "installment", print });
         return;
       }
-      // «حفظ وطباعة»: تظهر المعاينة أولاً، ولا يُحفظ شيء قبل ضغط «طباعة»
-      if (print && !installment && !opts?.skipPreview) {
-        setOverlay({ kind: "preview" });
-        return;
-      }
+      setSaving(true);
       const snapshot = draft;
       const t = computeTotals(snapshot);
-      // المدفوع أكبر من الفاتورة: يختار المستخدم تسليم الباقي أو تنزيله على الحساب
-      const extra = Math.round((t.paid - t.total) * 100) / 100;
-      const fixedMode = prefs.overpay.mode === "ask" ? undefined : prefs.overpay.mode;
-      const requested = opts?.overMode ?? fixedMode;
-      // التنزيل على الحساب يحتاج عميلاً مسجلاً؛ بدونه يُسلَّم الباقي نقداً
-      const overMode = requested === "credit" && snapshot.customerId === null ? "change" : requested;
-      if (!installment && snapshot.saleType !== "تقسيط" && extra > 0 && !overMode) {
-        setOverlay({ kind: "overpay", print });
-        return;
-      }
-      const credit = !installment && extra > 0 && overMode === "credit" ? extra : 0;
-      setSaving(true);
       try {
         const res = await apiFetch("/api/invoices", {
           method: "POST",
@@ -460,8 +374,8 @@ export default function CashYouApp({
             customerName: snapshot.customerName,
             paymentMethod: snapshot.paymentMethod,
             saleType: snapshot.saleType,
-            paid: Math.min(t.total, t.paid),
-            credit,
+            discountPercent: snapshot.discountPercent,
+            paid: t.paid,
             printed: false,
             installment,
             items: snapshot.items.map((li) => ({
@@ -471,6 +385,7 @@ export default function CashYouApp({
               unit: li.unit,
               qty: li.qty,
               price: li.price,
+              discount: li.discount,
             })),
           }),
         });
@@ -483,12 +398,11 @@ export default function CashYouApp({
           customerName: snapshot.customerName,
           paymentMethod: snapshot.paymentMethod,
           saleType: snapshot.saleType,
+          discountPercent: snapshot.discountPercent,
           subtotal: t.subtotal,
           total: json.total,
           paid: json.paid,
           remaining: json.remaining,
-          previousBalance: json.previousBalance ?? null,
-          overpayCredit: json.overpayCredit ?? 0,
           items: snapshot.items.map((li) => ({
             name: li.name,
             code: li.code,
@@ -512,16 +426,6 @@ export default function CashYouApp({
           itemsCount: snapshot.items.length,
           createdAt: json.createdAt,
         };
-
-        // تنبيه عند وصول صنف إلى حد التنبيه (من فوق الحد إلى الحد أو أقل) بعد هذه الفاتورة
-        const soldQty = new Map<string, number>();
-        snapshot.items.forEach((li) => {
-          if (li.productId) soldQty.set(String(li.productId), (soldQty.get(String(li.productId)) ?? 0) + li.qty);
-        });
-        const reachedLimit = data.products
-          .filter((p) => soldQty.has(String(p.id)) && p.stock > p.minStockLimit && p.stock - (soldQty.get(String(p.id)) ?? 0) <= p.minStockLimit)
-          .map((p) => p.name);
-        if (reachedLimit.length) toast("warn", `وصل للحد الأدنى: ${reachedLimit.join("، ")}`);
 
         setData((prev) => {
           const stockMap = new Map<string, number>();
@@ -556,7 +460,7 @@ export default function CashYouApp({
         await refreshData();
         sfxSave();
         // Both save actions show the saved receipt so the user can print or cancel.
-        setOverlay({ kind: "receipt", receipt, autoPrint: print });
+        setOverlay({ kind: "receipt", receipt });
         window.setTimeout(() => barcodeRef.current?.focus(), 80);
       } catch (err) {
         sfxError();
@@ -565,7 +469,7 @@ export default function CashYouApp({
         setSaving(false);
       }
     },
-    [activeId, activeTab, draft, saving, toast, refreshData, prefs.overpay.mode, data.products],
+    [activeId, activeTab, draft, saving, toast, refreshData],
   );
 
   /* ---------------- اختصارات لوحة المفاتيح ---------------- */
@@ -582,15 +486,10 @@ export default function CashYouApp({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const keys = ["F1", "F3", "F4", "F5", "F10", "F12"];
+      const keys = ["F3", "F4", "F5", "F10", "F11", "F12"];
       if (keys.includes(e.key)) {
         e.preventDefault();
         if (shutdown || minimized) return;
-        if (e.key === "F1") {
-          sfxKey();
-          setOverlay({ kind: "shortcuts" });
-          return;
-        }
         if (e.key === "F3") {
           sfxKey();
           barcodeRef.current?.focus();
@@ -600,25 +499,32 @@ export default function CashYouApp({
         if (kindRef.current !== "invoice") return;
         if (e.key === "F5") void saveRef.current(false);
         if (e.key === "F10") void saveRef.current(true);
+        if (e.key === "F11") {
+          sfxKey();
+          setOverlay({ kind: "discount" });
+        }
         if (e.key === "F12") payRef.current();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        sfxKey();
-        setSearchOpen(true);
+        document.getElementById("cy-global-search")?.focus();
       }
-      if (e.key === "Escape" && searchOpen) setSearchOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shutdown, minimized, searchOpen]);
+  }, [shutdown, minimized]);
 
   /* ---------------- أزرار النافذة ---------------- */
-  const onWindowAction = useCallback((a: "min" | "close") => {
+  const onWindowAction = useCallback((a: "min" | "max" | "close") => {
     sfxKey();
     if (a === "min") setMinimized(true);
     if (a === "close") setOverlay({ kind: "close" });
+    if (a === "max") {
+      const el = document.documentElement;
+      if (!document.fullscreenElement) void el.requestFullscreen?.().catch(() => undefined);
+      else void document.exitFullscreen?.().catch(() => undefined);
+    }
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -639,6 +545,10 @@ export default function CashYouApp({
       save: (p: boolean) => void save(p),
       newInvoice,
       payFull,
+      openDiscount: () => {
+        sfxKey();
+        setOverlay({ kind: "discount" });
+      },
       openCustomerScreen: () => {
         sfxToggle();
         setOverlay({ kind: "customerScreen" });
@@ -715,20 +625,30 @@ export default function CashYouApp({
   return (
     <div className="h-[100dvh] w-full flex flex-col bg-ink-950 overflow-hidden">
       <TitleBar
-        shopName={data.shop.name}
+        data={data}
         muted={muted}
         onToggleMute={toggleMute}
+        onPickProduct={(p) => {
+          if (activeTab?.kind !== "invoice") {
+            const id = openInvoiceTab();
+            window.setTimeout(() => {
+              setDrafts((prev) => {
+                const cur = prev[id];
+                if (!cur) return prev;
+                const li = newLine(p.id, p.code, p.name, p.unit, p.price);
+                return { ...prev, [id]: { ...cur, items: [...cur.items, li], lastAddedUid: li.uid } };
+              });
+              sfxAdd();
+            }, 30);
+          } else {
+            addProduct(p);
+          }
+        }}
+        onPickInvoice={(i) => setOverlay({ kind: "invoice", invoice: i })}
         onWindowAction={onWindowAction}
         minimized={minimized}
-        trial={trial}
-        onOpenActivation={() => openModule("activation", "تفعيل النسخة")}
-        onLogout={() => void onLogout()}
-        onOpenSearch={() => {
-          sfxKey();
-          setSearchOpen(true);
-        }}
-        fullscreen={fullscreen}
-        onToggleFullscreen={toggleFullscreen}
+        licenseActive={licenseActive}
+        onOpenLicense={() => setLicenseOpen(true)}
       />
       {(!online || syncPending > 0) && (
         <div className={`flex items-center gap-2 px-3 py-1.5 text-[11px] font-black ${online ? "bg-amber-100 text-amber-900" : "bg-cash-red text-white"}`}>
@@ -746,24 +666,15 @@ export default function CashYouApp({
         }}
         onClose={closeTab}
         onNew={openInvoiceTab}
-        menuOpen={menuOpen}
-        onToggleMenu={() => {
-          sfxKey();
-          setMenuOpen((v) => !v);
-        }}
-      />
-
-      <FloatingMenu
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        onPick={(kind, label) => (kind === "lastInvoice" ? openLastInvoice() : openModule(kind, label))}
-        onCustomize={() => openSettings("menu")}
-        showIcons={prefs.menu.icons}
       />
 
       <div className="flex-1 min-h-0 flex">
+        <IconRail
+          activeKind={activeTab?.kind ?? "home"}
+          onRail={(kind, label) => openModule(kind, label)}
+        />
+
         <main className="flex-1 min-w-0 flex flex-col">
-        <div key={activeTab?.id ?? "none"} className="cy-page-in flex-1 min-h-0 flex flex-col">
           {activeTab?.kind === "home" && (
             <HomeScreen
               data={data}
@@ -773,39 +684,16 @@ export default function CashYouApp({
             />
           )}
 
-          {activeTab?.kind === "settings" && (
-            <SettingsScreen
-              key={settingsFocus?.nonce ?? 0}
-              data={data}
-              prefs={prefs}
-              onChange={updatePrefs}
-              refresh={refreshData}
-              notify={toast}
-              focus={settingsFocus}
-              user={user}
-            />
-          )}
+          {activeTab?.kind === "source" && <SourceScreen />}
           {activeTab?.kind === "products" && <ProductsScreen data={data} refresh={refreshData} notify={toast} />}
           {activeTab?.kind === "parties" && <PartiesScreen key={activeTab.id} initialKind={activeTab.title === "الموردون" ? "supplier" : "customer"} data={data} refresh={refreshData} notify={toast} />}
           {(activeTab?.kind === "purchase" || activeTab?.kind === "salesReturn" || activeTab?.kind === "purchaseReturn") && (
-            <TradeScreen key={activeTab.id} kind={activeTab.kind} data={data} refresh={refreshData} notify={toast} stamp={stamp} overpay={prefs.overpay} />
+            <TradeScreen key={activeTab.id} kind={activeTab.kind} data={data} refresh={refreshData} notify={toast} stamp={stamp} />
           )}
           {activeTab?.kind === "installments" && <InstallmentsScreen data={data} refresh={refreshData} notify={toast} />}
           {activeTab?.kind === "expenses" && <ExpensesScreen data={data} refresh={refreshData} notify={toast} />}
           {activeTab?.kind === "treasury" && <TreasuryScreen data={data} refresh={refreshData} notify={toast} />}
           {activeTab?.kind === "reports" && <ReportsScreen data={data} />}
-          {activeTab?.kind === "users" && user && <UsersScreen user={user} notify={toast} />}
-          {activeTab?.kind === "activation" && user && (
-            <ActivationScreen
-              user={user}
-              trial={trial}
-              notify={toast}
-              onUpdated={(next) => {
-                setTrial(next);
-                void refreshData().catch(() => undefined);
-              }}
-            />
-          )}
 
           {activeTab?.kind === "invoice" && (
             <PosScreen
@@ -816,23 +704,21 @@ export default function CashYouApp({
               actions={actions}
               barcodeRef={barcodeRef}
               saving={saving}
+              stamp={stamp}
             />
           )}
-        </div>
         </main>
       </div>
 
       <StatusBar
+        clock={now}
         dateText={stamp.date}
         timeText={stamp.time}
-        user={user}
-        trial={trial}
-        onOpenActivation={() => openModule("activation", "تفعيل النسخة")}
+        invoiceNumber={draft.number}
+        itemsCount={draft.items.length}
       />
 
       {/* ---------------- الطبقات العلوية ---------------- */}
-      <IdleLock minutes={prefs.lock.idleMinutes} />
-      <DesktopUpdateToast />
       {overlay.kind === "customerScreen" && (
         <CustomerDisplay
           draft={draft}
@@ -868,55 +754,16 @@ export default function CashYouApp({
         />
       )}
 
-      {overlay.kind === "productView" && (
-        <ItemViewDialog
-          product={overlay.product}
-          categoryName={data.categories.find((c) => c.id === overlay.product.categoryId)?.name ?? "—"}
-          onAdd={() => {
-            addProductAnywhere(overlay.product);
-            setOverlay({ kind: "none" });
-          }}
+      {overlay.kind === "discount" && (
+        <DiscountDialog
+          current={draft.discountPercent}
+          subtotal={totals.subtotal}
           onClose={() => setOverlay({ kind: "none" })}
-        />
-      )}
-
-      {overlay.kind === "customerView" && (
-        <CustomerViewDialog
-          customer={overlay.customer}
-          onUse={() => {
-            const id = activeTab?.kind === "invoice" ? activeId : openInvoiceTab();
-            updateDraftOf(id, (cur) => ({
-              ...cur,
-              customerId: overlay.customer.id,
-              customerName: overlay.customer.name,
-            }));
+          onApply={(percent) => {
+            patch({ discountPercent: percent });
             setOverlay({ kind: "none" });
-            sfxKey();
-          }}
-          onClose={() => setOverlay({ kind: "none" })}
-        />
-      )}
-
-      {searchOpen && (
-        <GlobalSearch
-          data={data}
-          hueName={(catId) => data.categories.find((c) => c.id === catId)?.name ?? "—"}
-          onClose={() => setSearchOpen(false)}
-          onViewProduct={(p) => {
-            setSearchOpen(false);
-            setOverlay({ kind: "productView", product: p });
-          }}
-          onAddProduct={(p) => {
-            setSearchOpen(false);
-            addProductAnywhere(p);
-          }}
-          onViewCustomer={(c) => {
-            setSearchOpen(false);
-            setOverlay({ kind: "customerView", customer: c });
-          }}
-          onViewInvoice={(i) => {
-            setSearchOpen(false);
-            setOverlay({ kind: "invoice", invoice: i });
+            sfxCash();
+            toast("ok", `تم تطبيق خصم ${percent}% على الفاتورة`);
           }}
         />
       )}
@@ -934,80 +781,11 @@ export default function CashYouApp({
       )}
 
       {overlay.kind === "receipt" && (
-        <ReceiptModal
-          receipt={overlay.receipt}
-          shop={data.shop}
-          prefs={prefs.receipt}
-          autoPrint={overlay.autoPrint}
-          onClose={() => setOverlay({ kind: "none" })}
-        />
-      )}
-
-      {overlay.kind === "preview" && (
-        <SalePreviewDialog
-          receipt={{
-            number: draft.number,
-            createdAt: new Date().toISOString(),
-            customerName: draft.customerName,
-            paymentMethod: draft.paymentMethod,
-            saleType: draft.saleType,
-            subtotal: totals.subtotal,
-            total: totals.total,
-            paid: totals.paid,
-            remaining: totals.remaining,
-            previousBalance: draft.customerId ? (data.customers.find((c) => c.id === draft.customerId)?.balance ?? null) : null,
-            items: draft.items.map((li) => ({
-              name: li.name,
-              code: li.code,
-              qty: li.qty,
-              price: li.price,
-              total: lineTotal(li),
-              unit: li.unit,
-            })),
-          }}
-          shop={data.shop}
-          prefs={prefs.receipt}
-          busy={saving}
-          onClose={() => setOverlay({ kind: "none" })}
-          onConfirm={() => {
-            setOverlay({ kind: "none" });
-            void save(true, undefined, { skipPreview: true });
-          }}
-        />
-      )}
-
-      {overlay.kind === "overpay" && (
-        <OverpayDialog
-          previousBalance={data.customers.find((c) => c.id === draft.customerId)?.balance ?? 0}
-          total={totals.total}
-          paid={totals.paid}
-          partyName={draft.customerName}
-          creditAllowed={draft.customerId !== null}
-          prefs={prefs.overpay}
-          onClose={() => setOverlay({ kind: "none" })}
-          onPick={(mode) => {
-            const print = overlay.print;
-            setOverlay({ kind: "none" });
-            void save(print, undefined, { skipPreview: true, overMode: mode });
-          }}
-        />
+        <ReceiptModal receipt={overlay.receipt} shop={data.shop} onClose={() => setOverlay({ kind: "none" })} />
       )}
 
       {overlay.kind === "invoice" && (
         <InvoiceDetail invoice={overlay.invoice} onClose={() => setOverlay({ kind: "none" })} />
-      )}
-
-      {overlay.kind === "shortcuts" && <ShortcutsDialog onClose={() => setOverlay({ kind: "none" })} />}
-
-      {overlay.kind === "backup" && (
-        <BackupPanel
-          notify={toast}
-          onClose={() => setOverlay({ kind: "none" })}
-          onOpenDbSettings={() => {
-            setOverlay({ kind: "none" });
-            openSettings("database");
-          }}
-        />
       )}
 
       {overlay.kind === "close" && (
@@ -1024,31 +802,12 @@ export default function CashYouApp({
       {minimized && <MinimizedBar data={data} onRestore={() => setMinimized(false)} />}
 
       <Toasts toasts={toasts} onDismiss={dismiss} />
-
-      {welcome && prefs.showWelcome && !prefs.hidden.welcome && (
-        <WelcomeToast
-          shopName={data.shop.name}
-          logo={data.shop.logo}
-          name={user?.fullName ?? "بك"}
-          detail={
-            trial?.licensed
-              ? `تم تسجيل الدخول بنجاح — نسخة مفعّلة${trial.license?.daysLeft ? ` · متبقٍ ${trial.license.daysLeft} يوم` : ""}`
-              : `تم تسجيل الدخول بنجاح — نسخة تجريبية${trial ? ` · متبقٍ ${trial.daysLeft} يوم` : ""}`
-          }
-          onDone={() => setWelcome(false)}
+      {(licenseOpen || !licenseActive) && (
+        <ActivationModal
+          required={!licenseActive}
+          onClose={() => setLicenseOpen(false)}
+          onActivated={markLicenseActive}
         />
-      )}
-
-      {trial && !trial.licensed && trial.expired && (
-        <div className="fixed inset-x-0 top-0 z-[110] flex items-center justify-center gap-3 bg-cash-red px-4 py-1.5 text-center text-[11.5px] font-black text-white cy-no-print">
-          <span>انتهت الفترة التجريبية — لا يمكن إضافة أصناف أو فواتير جديدة.</span>
-          <button
-            onClick={() => openModule("activation", "تفعيل النسخة")}
-            className="rounded-md bg-white px-2.5 py-0.5 text-[11px] font-black text-cash-red transition hover:brightness-95"
-          >
-            تفعيل النسخة الآن
-          </button>
-        </div>
       )}
     </div>
   );
