@@ -443,7 +443,35 @@ function makeSidebar(file) {
 }
 
 /* ============================ التشغيل ============================ */
-const results = [makeHeader(), makeSidebar("installer-sidebar.bmp"), makeSidebar("uninstaller-sidebar.bmp")];
+const customHeader = path.join(__dirname, "..", "assets", "installer-header.png");
+const customSidebar = path.join(__dirname, "..", "assets", "installer-sidebar.png");
+let results;
+function fillFromRgba(c, rgba) {
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const si = (y * c.width + x) * 4;
+      const di = (y * c.width + x) * 3;
+      if (si + 2 < rgba.length) {
+        c.px[di] = rgba[si + 2];
+        c.px[di + 1] = rgba[si + 1];
+        c.px[di + 2] = rgba[si];
+      }
+    }
+  }
+}
+if (fs.existsSync(customHeader) && fs.existsSync(customSidebar)) {
+  const hdr = canvas(150, 57, [11, 18, 32], [11, 18, 32]);
+  fillFromRgba(hdr, resizeRGBA(readPng(customHeader), 150).data);
+  const sdb = canvas(164, 314, [11, 18, 32], [11, 18, 32]);
+  fillFromRgba(sdb, resizeRGBA(readPng(customSidebar), 164).data);
+  results = [
+    save("installer-header.bmp", hdr),
+    save("installer-sidebar.bmp", sdb),
+    save("uninstaller-sidebar.bmp", sdb),
+  ];
+} else {
+  results = [makeHeader(), makeSidebar("installer-sidebar.bmp"), makeSidebar("uninstaller-sidebar.bmp")];
+}
 for (const r of results) {
   console.log(`✓ ${r.file}  ${r.width}×${r.height}  (${(r.bytes / 1024).toFixed(1)} KB)`);
 }
