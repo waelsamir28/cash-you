@@ -459,11 +459,27 @@ function fillFromRgba(c, rgba) {
     }
   }
 }
+function resizeBox(img, tw, th) {
+  const out = Buffer.alloc(tw * th * 4);
+  for (let y = 0; y < th; y++) {
+    const sy = Math.min(img.height - 1, Math.floor((y * img.height) / th));
+    for (let x = 0; x < tw; x++) {
+      const sx = Math.min(img.width - 1, Math.floor((x * img.width) / tw));
+      const si = (sy * img.width + sx) * 4;
+      const di = (y * tw + x) * 4;
+      out[di] = img.data[si];
+      out[di + 1] = img.data[si + 1];
+      out[di + 2] = img.data[si + 2];
+      out[di + 3] = img.data[si + 3];
+    }
+  }
+  return out;
+}
 if (fs.existsSync(customHeader) && fs.existsSync(customSidebar)) {
   const hdr = canvas(150, 57, [11, 18, 32], [11, 18, 32]);
-  fillFromRgba(hdr, resizeRGBA(readPng(customHeader), 150).data);
+  fillFromRgba(hdr, resizeBox(readPng(customHeader), 150, 57));
   const sdb = canvas(164, 314, [11, 18, 32], [11, 18, 32]);
-  fillFromRgba(sdb, resizeRGBA(readPng(customSidebar), 164).data);
+  fillFromRgba(sdb, resizeBox(readPng(customSidebar), 164, 314));
   results = [
     save("installer-header.bmp", hdr),
     save("installer-sidebar.bmp", sdb),
