@@ -20,7 +20,8 @@ function getDeviceCode() {
 
 function readConfig() {
   try {
-    return JSON.parse(readFileSync(path.join(__dirname, "app-config.json"), "utf8"));
+    const parsed = JSON.parse(readFileSync(path.join(__dirname, "app-config.json"), "utf8"));
+    return { url: (parsed?.url || "").trim() || "https://cash-you-ruby.vercel.app/" };
   } catch {
     return { url: "https://cash-you-ruby.vercel.app/" };
   }
