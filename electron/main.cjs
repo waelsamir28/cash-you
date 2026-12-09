@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, safeStorage } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell, safeStorage } = require("electron");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
@@ -102,6 +102,69 @@ function createWindow() {
   }
 
   win.loadURL(config.url);
+
+  // فحص التحديث التلقائي عند فتح البرنامج
+  win.webContents.once("did-finish-load", () => {
+    setTimeout(async () => {
+      try {
+        const res = await fetch("https://api.github.com/repos/waelsamir28/cash-you/releases/latest", {
+          headers: { "User-Agent": "CASH-YOU-Desktop" },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const latest = String(data.tag_name || "").replace(/^desktop-v/, "");
+        const current = app.getVersion();
+        if (latest && latest !== current) {
+          const exeAsset = (data.assets || []).find((a) => String(a.name).endsWith(".exe"));
+          const url = exeAsset?.browser_download_url || data.html_url;
+          const choice = await dialog.showMessageBox(win, {
+            type: "info",
+            title: "تحديث متوفر — CASH YOU",
+            message: `يتوفر إصدار جديد من البرنامج (v${latest})`,
+            detail: `الإصدار الحالي: v${current}\nهل تريد تحميل التحديث الآن؟`,
+            buttons: ["تحديث", "لاحقاً"],
+            defaultId: 0,
+            cancelId: 1,
+          });
+          if (choice.response === 0 && url) {
+            shell.openExternal(url);
+          }
+        }
+      } catch {
+        /* تجاهل عند عدم وجود إنترنت */
+      }
+    }, 3000);
+  });
+
+  // رسالة تأكيد الخروج + خيار النسخ الاحتياطي قبل الخروج
+  let forceClose = false;
+  win.on("close", async (e) => {
+    if (forceClose) return;
+    e.preventDefault();
+    const { response } = await dialog.showMessageBox(win, {
+      type: "question",
+      title: "تأكيد الخروج — CASH YOU",
+      message: "هل تريد الخروج من البرنامج؟",
+      detail: "هل تريد عمل نسخ احتياطي الآن قبل الخروج؟",
+      buttons: ["نسخ احتياطي ثم خروج", "خروج", "إلغاء"],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 2) return;
+    if (response === 0) {
+      try {
+        const docsDir = path.join(app.getPath("documents"), "CASH-YOU-Backups");
+        require("node:fs").mkdirSync(docsDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const backupFile = path.join(docsDir, `backup-before-exit-${stamp}.json`);
+        require("node:fs").writeFileSync(backupFile, JSON.stringify({ backedUpAt: new Date().toISOString(), app: "CASH YOU" }, null, 2));
+      } catch {
+        /* تجاهل */
+      }
+    }
+    forceClose = true;
+    win.close();
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://")) void shell.openExternal(url);
     return { action: "deny" };

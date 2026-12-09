@@ -64,6 +64,7 @@ export function PosScreen({
   stamp: { date: string; time: string };
 }) {
   const [code, setCode] = useState("");
+  const [unitPick, setUnitPick] = useState<Product | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
 
   const filtered = useMemo(() => {
@@ -459,7 +460,7 @@ export function PosScreen({
                   return (
                     <button
                       key={p.id}
-                      onClick={() => actions.addProduct(p)}
+                      onClick={() => setUnitPick(p)}
                       className={`group relative text-right rounded-xl border bg-white px-2 py-2 h-[74px] cy-press cy-focus overflow-hidden ${
                         out
                           ? "border-cash-red/40 opacity-70"
@@ -612,6 +613,38 @@ export function PosScreen({
           حفظ
         </FnKey>
       </div>
+
+      {unitPick && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setUnitPick(null)}>
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4" dir="rtl" onClick={(e) => e.stopPropagation()}>
+            <div className="text-center">
+              <div className="text-[11px] font-bold text-slate-500">اختر وحدة البيع</div>
+              <h3 className="text-[16px] font-black text-ink-900 mt-1">{unitPick.name}</h3>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => { actions.addProduct(unitPick, 1); setUnitPick(null); }}
+                className="h-20 rounded-xl border-2 border-cash-blue bg-blue-50 hover:bg-blue-100 text-ink-900 font-black flex flex-col items-center justify-center gap-1 transition"
+              >
+                <span className="text-[15px]">قطعة</span>
+                <span className="text-[12px] font-mono text-cash-blue">{money(unitPick.price)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { actions.addProduct(unitPick, 12); setUnitPick(null); }}
+                className="h-20 rounded-xl border-2 border-amber-500 bg-amber-50 hover:bg-amber-100 text-ink-900 font-black flex flex-col items-center justify-center gap-1 transition"
+              >
+                <span className="text-[15px]">دستة / علبة (12)</span>
+                <span className="text-[12px] font-mono text-amber-700">{money(unitPick.price * 12)}</span>
+              </button>
+            </div>
+            <button type="button" onClick={() => setUnitPick(null)} className="w-full h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[12px]">
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
